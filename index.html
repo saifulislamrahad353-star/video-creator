@@ -40,6 +40,7 @@ canvas{max-width:100%;max-height:70vh;display:block;margin:auto;background:#000}
 <section>
 <canvas id="cv" width="1080" height="1920"></canvas>
 <button id="play">প্রিভিউ চালাও</button><button id="exp">MP4 ডাউনলোড</button>
+<button id="clear">সব মুছে নতুন শুরু</button>
 <div id="msg" role="status">অডিও আর স্ক্রিপ্ট দিন।</div>
 </section>
 </main>
@@ -289,7 +290,7 @@ $('play').onclick=()=>{
 $('exp').onclick=async()=>{
   const sc=parse();if(!buf||!sc.length)return say('আগে অডিও আর স্ক্রিপ্ট দিন।');
   if(!window.VideoEncoder||!window.AudioEncoder||!window.Mp4Muxer)return say('MP4 বানাতে নতুন Chrome বা Edge ব্যবহার করুন।');
-  const lock=['exp','play','size','script','audio','music','vol','key','ai','logo','pos','sub'];lock.forEach(i=>$(i).disabled=true);
+  const lock=['exp','play','size','script','audio','music','vol','key','ai','clear','logo','pos','sub'];lock.forEach(i=>$(i).disabled=true);
   try{
     const rate=48000,off=new OfflineAudioContext(2,Math.ceil(buf.duration*rate),rate);
     mix(off);const au=await off.startRendering();
@@ -320,6 +321,25 @@ $('exp').onclick=async()=>{
   lock.forEach(i=>$(i).disabled=false);
 };
 resize();document.fonts.ready.then(still);
+// ---- সব ইনপুট ব্রাউজারে (IndexedDB) জমা রাখা ----
+const db=new Promise((ok,no)=>{const q=indexedDB.open('story-studio',1);q.onupgradeneeded=()=>q.result.createObjectStore('kv');q.onsuccess=()=>ok(q.result);q.onerror=no});
+const idb=async(mode,fn)=>{const d=await db;return new Promise((ok,no)=>{const tx=d.transaction('kv',mode),q=fn(tx.objectStore('kv'));tx.oncomplete=()=>ok(q.result);tx.onerror=tx.onabort=no})};
+const put=(k,v)=>idb('readwrite',o=>o.put(v,k)).catch(()=>say('ব্রাউজারে সেভ করা যায়নি।'));
+const get=k=>idb('readonly',o=>o.get(k)).catch(()=>undefined);
+const texts=['script','pos','size','vol','key','sub'],files=['logo','audio','music'];
+(async()=>{
+  for(const id of texts){const v=await get(id),el=$(id);if(v!==undefined)el.type==='checkbox'?el.checked=v:el.value=v}
+  $('vt').textContent=$('vol').value+'%';resize();
+  for(const id of files){const f=await get(id);if(!f)continue;
+    try{const dt=new DataTransfer();dt.items.add(f);$(id).files=dt.files}catch{}
+    await $(id).onchange({target:{files:[f]}})}
+  plan=(await get('plan'))||null;still();
+  for(const id of texts)$(id).addEventListener('input',()=>{const el=$(id);put(id,el.type==='checkbox'?el.checked:el.value);if(id==='script')put('plan',null)});
+  $('size').addEventListener('change',()=>put('size',$('size').value));
+  for(const id of files)$(id).addEventListener('change',()=>{put(id,$(id).files[0]||null);if(id==='audio')put('plan',null)});
+  const run=$('ai').onclick;$('ai').onclick=async()=>{await run();put('plan',plan)};
+})();
+$('clear').onclick=async()=>{await idb('readwrite',o=>o.clear());location.reload()};
 </script>
 </body>
 </html>
