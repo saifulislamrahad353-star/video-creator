@@ -78,13 +78,15 @@ function parse(){
     if(has(w,'বাজার বাজারে হাট দোকান'))s.bg='market';
     if(has(w,'মসজিদ মসজিদে নামাজ'))s.bg='mosque';
     if(has(w,'ধান ধানখেত ক্ষেত মাঠ মাঠে'.normalize()))s.bg='paddy';
+    s.sit=has(w,'বসে বসল বসলেন বসা বসত বসতেন বসেছিল বসেছিলেন'.normalize());
+    s.seat=has(w,'চেয়ার চেয়ারে'.normalize())?'chair':has(w,'বেঞ্চ বেঞ্চে'.normalize())?'bench':has(w,'চৌকি চৌকিতে খাট খাটে বিছানা বিছানায়'.normalize())?'chowki':has(w,'মাদুর মাদুরে পাটি মাটিতে'.normalize())?'mat':'';
     s.rain=has(w,'বৃষ্টি');
     s.walk=has(w,'হাঁটল হেঁটে হাঁটতে গেল এল ফিরল যাচ্ছিল চলল');
     s.sad=has(w,'কাঁদল কেঁদে কান্না দুঃখ কষ্ট মন খারাপ');
     prev=s;
     const o={...s,text:line.replace(/\[.*?\]/g,'').trim(),start:at/total};
     at+=line.length;o.end=at/total;
-    o.people=s.people.map(([age,female],i)=>({age,female,action:s.walk?'walk':i?'idle':'talk',emotion:s.sad?'sad':'neutral'}));return o;
+    o.people=s.people.map(([age,female],i)=>({age,female,action:s.sit?'sit':s.walk?'walk':i?'idle':'talk',seat:s.seat,emotion:s.sad?'sad':'neutral'}));return o;
   });
 }
 
@@ -100,9 +102,15 @@ function person(px,gy,u,c,t,i){
   const dress=c.dress||(f?(age==='child'?'salwar':'saree'):age==='old'?'lungi':'shirt'),head=c.head;
   const walk=act==='walk',sit=act==='sit',ph=t*6+i;
   x.save();x.translate(px,gy);E(0,0,h*.2,h*.025,'#0003');
-  const hip=-h*(sit?.17:.36),sh=hip-h*.27,hr=h*(age==='child'?.165:.128),hy=sh-hr*1.05+Math.sin(t*2+i)*h*.006;
+  const mat=sit&&c.seat==='mat',hip=-h*(mat?.08:sit?.23:.36),sh=hip-h*.27,hr=h*(age==='child'?.165:.128),hy=sh-hr*1.05+Math.sin(t*2+i)*h*.006;
+  if(sit){const wood='#8a5a32',dark='#5f3b1f';
+    if(mat){E(0,-h*.01,h*.33,h*.07,'#b8456b');E(0,-h*.01,h*.27,h*.05,'#e3b04b')}
+    else{const w=h*(c.seat==='chair'?.18:c.seat==='bench'?.28:.34);
+      if(c.seat==='chair'){R(-w,hip-h*.34,h*.035,h*.34,dark);R(w-h*.035,hip-h*.34,h*.035,h*.34,dark);R(-w,hip-h*.34,w*2,h*.09,wood)}
+      [-1,1].forEach(d=>R(d*w-(d>0?h*.04:0),hip,h*.04,-hip,dark));R(-w,hip,w*2,h*(c.seat==='chowki'?.07:.045),wood);
+      if(c.seat==='chowki')R(-w,hip-h*.025,w*2,h*.035,'#d9d2f0')}}
   [-1,1].forEach(d=>{const sw=walk?Math.sin(ph+(d>0?3.14:0)):0,lift=walk?Math.max(0,Math.cos(ph+(d>0?3.14:0)))*h*.05:0;
-    const hip0=[d*h*.05,hip],foot=sit?[d*h*.2,-h*.02]:[d*h*.065+sw*h*.1,-h*.02-lift],knee=sit?[d*h*.19,hip-h*.02]:[(hip0[0]+foot[0])/2+sw*h*.03,(hip+foot[1])/2];
+    const hip0=[d*h*.05,hip],foot=mat?[-d*h*.08,-h*.025]:sit?[d*h*.09,-h*.015]:[d*h*.065+sw*h*.1,-h*.02-lift],knee=mat?[d*h*.22,-h*.045]:sit?[d*h*.1,hip+h*.045]:[(hip0[0]+foot[0])/2+sw*h*.03,(hip+foot[1])/2];
     L([hip0,knee,foot],h*.062,low);E(foot[0]+d*h*.02,foot[1],h*.05,h*.025,'#2b2020')});
   if(age==='old'&&!sit)L([[h*.25,sh+h*.28],[h*.28,-h*.02]],h*.018,'#7a5230');
   if(head==='hijab'){E(0,hy+hr*.05,hr*1.35,hr*1.4,low);E(0,hy+hr*1.1,hr*1.3,hr*.7,low)}
@@ -111,12 +119,13 @@ function person(px,gy,u,c,t,i){
   const body=()=>{x.beginPath();x.moveTo(-h*.095,sh);x.quadraticCurveTo(0,sh-h*.04,h*.095,sh);const b=hip+h*(f&&!sit?.17:.03),w=h*(f?.17:.1);x.lineTo(w,b);x.quadraticCurveTo(0,b+h*.035,-w,b);x.closePath();x.fill()};
   x.fillStyle=top;body();x.globalAlpha=.25;x.fillStyle=g;body();x.globalAlpha=1;
   const wrap=(len,w,col)=>{x.fillStyle=col;x.beginPath();x.moveTo(-h*.1,hip-h*.02);x.lineTo(h*.1,hip-h*.02);x.lineTo(h*w,hip+len);x.lineTo(-h*w,hip+len);x.fill()};
-  const len=sit?h*.1:h*.3;
+  const len=mat?h*.05:sit?h*.18:h*.3;
   if(dress==='lungi'){wrap(len,.12,low);for(let k=-2;k<3;k++)L([[k*h*.035,hip],[k*h*.042,hip+len]],h*.005,'#fff6')}
   if(dress==='saree'){wrap(len,.15,top);L([[-h*.14,hip+len-h*.015],[h*.14,hip+len-h*.015]],h*.022,'#f4c542');
     L([[-h*.09,hip],[h*.08,sh+h*.02],[h*.13,hip+h*.05]],h*.045,top);L([[-h*.09,hip],[h*.08,sh+h*.02]],h*.01,'#f4c542')}
   if(dress==='panjabi'){x.fillStyle=top;x.fillRect(-h*.11,hip-h*.03,h*.22,sit?h*.08:h*.17);L([[0,sh],[0,sh+h*.13]],h*.01,'#fff')}
   if(dress==='salwar'){wrap(sit?h*.06:h*.14,.15,top);L([[-h*.08,sh+h*.02],[0,sh+h*.1],[h*.08,sh+h*.02]],h*.035,'#f4c542')}
+  if(sit&&!mat){const lap=dress==='shirt'?low:dress==='panjabi'?'#e8e4da':top;[-1,1].forEach(d=>E(d*h*.085,hip+h*.035,h*.062,h*.048,lap))}
   R(-h*.022,sh-h*.04,h*.044,h*.05,skin);
   [-1,1].forEach(d=>{const s0=[d*h*.09,sh+h*.025],sw=walk?Math.sin(ph+(d>0?0:3.14))*h*.07:0;
     let el=[d*h*.15,sh+h*.14],hd=[d*h*.15+sw,sh+h*.27];
@@ -194,9 +203,9 @@ function draw(sc,time,dur){
     (s.animals||[]).forEach((v,i)=>animal(W*(i?.15:.84),gy+u*.07,u,v,t));
     s.people.forEach((c,i)=>{let px=W*(i+1)/(n+1);
       const fresh=!prev||!prev.people.some(o=>c.id?o.id===c.id:o.age===c.age&&o.female===c.female);
-      if(fresh){const e=1-Math.min(1,sec/.8);px+=(px<W/2?-1:1)*e*e*e*W*.6}
+      if(fresh&&c.action!=='sit'){const e=1-Math.min(1,sec/.8);px+=(px<W/2?-1:1)*e*e*e*W*.6}
       if(c.action==='walk')px+=(p-.5)*W*.2;
-      person(px,gy+u*.04,u*(n>2?.4:.52),c,t,i)});
+      person(px,gy+u*.04,u*(n>2?.4:.52),c.action==='sit'&&!c.seat?{...c,seat:{school:'bench',room:'chowki',village:'chowki',mosque:'mat',paddy:'mat',forest:'mat',river:'mat'}[s.bg]||'bench'}:c,t,i)});
     for(let i=0;i<40&&/village|forest|river/.test(s.bg);i++){const a=(i*W/39),sway=Math.sin(t*2+i)*8;L([[a,gy+u*.34],[a+sway,gy+u*.30]],6,'#3f8a36')}});
   if(s.time==='night')R(0,0,W,H,'#0a103033');
   if(s.rain&&s.bg!=='room')for(let i=0;i<150;i++){const a=(i*89)%W,b=(i*151+t*1400)%H;L([[a,b],[a-8,b+36]],3,'#cfe8ffaa')}
@@ -246,7 +255,7 @@ $('ai').onclick=async()=>{
   $('ai').disabled=true;say('AI অডিও শুনছে…');
   try{
     const script=$('script').value;
-    const prompt=`You direct a Bengali story animation. Listen to the audio and think carefully about the whole story. For EACH numbered line return, in order, one object: {"start":seconds when that line begins being spoken,"people":[{"id":"short english name, SAME id for the same story character in every line","age":"child|young|adult|old","female":bool,"action":"idle|talk|walk|sit|wave|point|laugh","emotion":"neutral|happy|sad|angry","dress":"shirt|saree|salwar|lungi|panjabi","head":"none|tupi|hijab" (Bangladeshi clothing fitting the story, identical for the same id)}] (0-3: exactly the characters this line is about, never extra ones; resolve pronouns; age at that point in the story),"animals":["cow|dog|cat|bird"] (only if mentioned),"shot":"wide|close" (close for emotional or dialogue moments),"bg":"village|forest|river|city|room|school|market|mosque|paddy","time":"day|dusk|night","rain":bool,"walk":bool,"sad":bool}. Return only a JSON array of ${base.length} objects.\n`+base.map((a,i)=>`${i+1}. ${a.text}`).join('\n');
+    const prompt=`You direct a Bengali story animation. Listen to the audio and think carefully about the whole story. For EACH numbered line return, in order, one object: {"start":seconds when that line begins being spoken,"people":[{"id":"short english name, SAME id for the same story character in every line","age":"child|young|adult|old","female":bool,"action":"idle|talk|walk|sit|wave|point|laugh","emotion":"neutral|happy|sad|angry","dress":"shirt|saree|salwar|lungi|panjabi","head":"none|tupi|hijab","seat":"chair|bench|chowki|mat (only when action is sit; fit the story and place)" (Bangladeshi clothing fitting the story, identical for the same id)}] (0-3: exactly the characters this line is about, never extra ones; resolve pronouns; age at that point in the story),"animals":["cow|dog|cat|bird"] (only if mentioned),"shot":"wide|close" (close for emotional or dialogue moments),"bg":"village|forest|river|city|room|school|market|mosque|paddy","time":"day|dusk|night","rain":bool,"walk":bool,"sad":bool}. Return only a JSON array of ${base.length} objects.\n`+base.map((a,i)=>`${i+1}. ${a.text}`).join('\n');
     const res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent',{method:'POST',
       headers:{'Content-Type':'application/json','x-goog-api-key':key},
       body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:'audio/wav',data:await wav64()}}]}],generationConfig:{responseMimeType:'application/json'}})});
@@ -257,7 +266,7 @@ $('ai').onclick=async()=>{
     let last=0;const st=a.map((q,i)=>last=i?Math.min(1,Math.max(last,(+q.start||0)/au.duration)):0);
     const pick=(v,list,d)=>list.includes(v)?v:d;
     plan=a.map((q,i)=>({text:base[i].text,start:st[i],end:st[i+1]??1,
-      people:(q.people||[]).slice(0,3).map(m=>({id:String(m.id||''),age:pick(m.age,['child','young','adult','old'],'adult'),female:!!m.female,action:m.action,emotion:m.emotion,dress:m.dress,head:m.head})),
+      people:(q.people||[]).slice(0,3).map(m=>({id:String(m.id||''),age:pick(m.age,['child','young','adult','old'],'adult'),female:!!m.female,action:m.action,emotion:m.emotion,dress:m.dress,head:m.head,seat:m.seat})),
       animals:(q.animals||[]).filter(v=>['cow','dog','cat','bird'].includes(v)).slice(0,2),shot:q.shot,
       bg:pick(q.bg,['village','forest','river','city','room','school','market','mosque','paddy'],base[i].bg),time:pick(q.time,['day','dusk','night'],base[i].time),
       rain:!!q.rain,walk:!!q.walk,sad:!!q.sad}));
