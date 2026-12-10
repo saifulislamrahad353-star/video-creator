@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>গল্প অ্যানিমেশন স্টুডিও</title>
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.js"></script>
+<style>
+:root{color-scheme:light dark;--bg:#eef4ef;--card:#fff;--ink:#14261c;--g:#15803d}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1b14;--card:#18281e;--ink:#e6f1e9;--g:#22a352}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 'Hind Siliguri',sans-serif}
+main{max-width:1000px;margin:auto;padding:16px;display:flex;flex-wrap:wrap;gap:16px}
+h1{width:100%;margin:0}
+section{flex:1 1 320px;background:var(--card);padding:16px;border-radius:12px}
+label{display:block;margin-bottom:10px;font-weight:700}
+input,select,textarea{display:block;width:100%;box-sizing:border-box;font:inherit;font-weight:400}
+button{font:700 16px 'Hind Siliguri',sans-serif;background:var(--g);color:#fff;border:0;border-radius:8px;padding:10px 18px;margin:4px 4px 4px 0;cursor:pointer}
+button:disabled{opacity:.5}
+canvas{max-width:100%;max-height:70vh;display:block;margin:auto;background:#000}
+</style>
+</head>
+<body>
+<main>
+<h1>গল্প অ্যানিমেশন স্টুডিও</h1>
+<section>
+<label>লোগো (PNG)<input type="file" id="logo" accept="image/*"></label>
+<label>লোগোর জায়গা<select id="pos"><option value="r">উপরে ডানে</option><option value="c">উপরে মাঝে</option><option value="l">উপরে বামে</option></select></label>
+<label>অডিও<input type="file" id="audio" accept="audio/*"></label>
+<label>ব্যাকগ্রাউন্ড মিউজিক (ঐচ্ছিক)<input type="file" id="music" accept="audio/*"></label>
+<label>মিউজিকের ভলিউম: <span id="vt">15%</span><input type="range" id="vol" min="0" max="100" value="15"></label>
+<label>স্ক্রিপ্ট (প্রতি লাইনে একটি দৃশ্য)<textarea id="script" rows="9" placeholder="এক গ্রামে একটি ছোট মেয়ে থাকত।
+রাতে তার দাদি নদীর ধারে বসে গল্প বলত।
+[বৃষ্টি] বাবা হেঁটে বাড়ি ফিরল।"></textarea></label>
+<label>Gemini API key (ফ্রি, AI টাইমিংয়ের জন্য)<input type="password" id="key" autocomplete="off"></label>
+<button id="ai">AI দিয়ে দৃশ্য সাজাও</button>
+<label>সাইজ<select id="size"><option value="1080x1920">Facebook Reel (1080×1920)</option><option value="1920x1080">YouTube (1920×1080)</option></select></label>
+<label><input type="checkbox" id="sub" checked style="display:inline;width:auto"> সাবটাইটেল দেখাও</label>
+</section>
+<section>
+<canvas id="cv" width="1080" height="1920"></canvas>
+<button id="play">প্রিভিউ চালাও</button><button id="exp">MP4 ডাউনলোড</button>
+<div id="msg" role="status">অডিও আর স্ক্রিপ্ট দিন।</div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id),cv=$('cv'),x=cv.getContext('2d');
+let logo=null,buf=null,bgm=null,gain=null,plan=null,playing=null,W=1080,H=1920;
+const say=t=>$('msg').textContent=t;
+
+function has(words,keys){return keys.split(' ').some(k=>words.some(w=>
+  w===k||['র','ের','কে','য়ের','তে','ে','য়'].some(s=>w===(k+s).normalize())||(k.length>3&&w.startsWith(k))))}
+
+function parse(){
+  if(plan)return plan;
+  const lines=$('script').value.normalize().split('\n').map(s=>s.trim()).filter(Boolean);
+  let prev={bg:'village',time:'day',rain:false,people:[['adult',false]]},at=0;
+  const total=lines.join('').length||1;
+  return lines.map(line=>{
+    const w=line.split(/[\s,।.!?\[\]"'—-]+/).filter(Boolean),s={...prev};
+    const people=[];
+    [['শিশু বাচ্চা ছেলেটি খোকা','child',false],['মেয়ে মেয়েটি খুকি','child',true],
+     ['যুবক তরুণ ছেলে','young',false],['তরুণী যুবতী বোন বউ রানী','young',true],
+     ['বাবা লোক লোকটি কৃষক রাজা চাচা','adult',false],['মা আম্মা চাচি','adult',true],
+     ['দাদা নানা বৃদ্ধ বুড়ো','old',false],['দাদি নানি বৃদ্ধা বুড়ি','old',true]]
+     .forEach(([k,a,f])=>{if(has(w,k.normalize()))people.push([a,f])});
+    // "ছোট মেয়ে" = শিশু
+    if(people.length)s.people=people.slice(0,3);
+    if(has(w,'গ্রাম গ্রামে বাড়ি ঘর উঠান'.normalize()))s.bg='village';
+    if(has(w,'বন বনে জঙ্গল গাছ'))s.bg='forest';
+    if(has(w,'নদী পুকুর সাগর'))s.bg='river';
+    if(has(w,'শহর শহরে অফিস'))s.bg='city';
+    if(has(w,'রাত রাতে চাঁদ'))s.time='night';
+    if(has(w,'দিন সকাল সকালে দুপুর'))s.time='day';
+    if(has(w,'সন্ধ্যা সন্ধ্যায় বিকেল বিকেলে'.normalize()))s.time='dusk';
+    s.rain=has(w,'বৃষ্টি');
+    s.walk=has(w,'হাঁটল হেঁটে হাঁটতে গেল এল ফিরল যাচ্ছিল চলল');
+    s.sad=has(w,'কাঁদল কেঁদে কান্না দুঃখ কষ্ট মন খারাপ');
+    prev=s;
+    const o={...s,text:line.replace(/\[.*?\]/g,'').trim(),start:at/total};
+    at+=line.length;o.end=at/total;return o;
+  });
+}
+
+const E=(cx,cy,rx,ry,c)=>{x.fillStyle=c;x.beginPath();x.ellipse(cx,cy,rx,ry,0,0,7);x.fill()};
+const R=(a,b,w,h,c)=>{x.fillStyle=c;x.fillRect(a,b,w,h)};
+function L(pts,w,c){x.strokeStyle=c;x.lineWidth=w;x.lineCap=x.lineJoin='round';x.beginPath();pts.forEach((p,i)=>i?x.lineTo(...p):x.moveTo(...p));x.stroke()}
+
+function person(px,gy,u,age,f,t,s,i){
+  const k={child:.65,young:.95,adult:1,old:.9}[age],h=u*k;
+  const skin='#e8b088',hair=age==='old'?'#d8d8d8':'#241a17';
+  const cloth=['#2f7dc1','#d9486e','#e59b23','#3e9b62'][(i+(f?1:0))%4];
+  const sw=s.walk?Math.sin(t*6):0,br=Math.sin(t*2+i)*h*.006;
+  x.save();x.translate(px,gy);
+  E(0,0,h*.2,h*.025,'#0003');
+  [-1,1].forEach(d=>{L([[d*h*.05,-h*.36],[d*h*.06+sw*d*h*.08,-h*.02]],h*.065,f?skin:'#34405a');E(d*h*.07+sw*d*h*.08,-h*.015,h*.05,h*.025,'#2b2020')});
+  if(age==='old'){x.translate(h*.02,h*.03);L([[h*.24,-h*.35],[h*.28,-h*.03]],h*.02,'#7a5230')}
+  x.translate(0,br);
+  const hy=-h*(age==='child'?.74:.79),hr=h*(age==='child'?.17:.13);
+  if(f&&age!=='old')E(0,hy+hr*.45,hr*1.22,hr*1.55,hair); // পেছনের চুল
+  x.fillStyle=cloth;x.beginPath();x.moveTo(-h*.11,-h*.66);x.lineTo(h*.11,-h*.66);
+  x.lineTo(h*(f?.19:.12),-h*(f?.2:.33));x.lineTo(-h*(f?.19:.12),-h*(f?.2:.33));x.fill();
+  const wave=!s.walk&&!s.sad&&i===0?Math.sin(t*3)*.5+.5:0;
+  [-1,1].forEach(d=>{const hx=d*h*.19,yy=-h*.4-(d>0?wave*h*.15:0)-sw*d*h*.04;
+    L([[d*h*.1,-h*.62],[hx,yy]],h*.055,cloth);E(hx,yy,h*.03,h*.03,skin)});
+  E(0,hy,hr,hr*1.08,skin);
+  if(f&&age==='old'){E(0,hy-hr*1.1,hr*.45,hr*.4,hair)} // খোঁপা
+  x.fillStyle=hair;x.beginPath();x.ellipse(0,hy-hr*.12,hr*1.06,hr*1.06,0,Math.PI*.95,Math.PI*2.05);
+  x.quadraticCurveTo(hr*.2,hy-hr*.45,-hr*1.05,hy-hr*.28);x.fill();
+  if(age==='child'&&f)[-1,1].forEach(d=>E(d*hr*1.2,hy+hr*.2,hr*.28,hr*.4,hair));
+  const blink=(t+i*1.3)%3.5<.14;
+  [-1,1].forEach(d=>{E(d*hr*.38,hy,hr*.13,blink?hr*.025:hr*.17,'#1c1c1c');
+    L([[d*hr*.55,hy-hr*.28],[d*hr*.22,hy-hr*(s.sad?.4:.3)]],hr*.07,hair);
+    E(d*hr*.6,hy+hr*.3,hr*.15,hr*.09,'#e5736b66')});
+  const open=Math.abs(Math.sin(t*9+i))*hr*.13;
+  if(s.sad){L([[-hr*.22,hy+hr*.6],[0,hy+hr*.47],[hr*.22,hy+hr*.6]],hr*.07,'#7a2e2e');E(-hr*.4,hy+hr*(.3+(t%1)*.5),hr*.07,hr*.11,'#6cc4ff')}
+  else E(0,hy+hr*.52,hr*.2,hr*.05+(i===0?open:0),'#7a2e2e');
+  if(age==='old'){[-1,1].forEach(d=>{x.strokeStyle='#555';x.lineWidth=hr*.05;x.beginPath();x.arc(d*hr*.38,hy,hr*.27,0,7);x.stroke()});
+    if(!f)E(0,hy+hr*.86,hr*.55,hr*.35,hair)}
+  x.restore();
+}
+
+function tree(px,y,s,t,c){R(px-s*.07,y-s*.6,s*.14,s*.6,'#6b4428');const d=Math.sin(t*1.3+px)*s*.03;
+  [[0,-.95,.36],[-.26,-.72,.27],[.26,-.72,.27]].forEach(([a,b,r])=>E(px+a*s+d,y+b*s,r*s,r*s,c))}
+
+function draw(sc,time,dur){
+  const t=time,s=sc.find(a=>time/dur<a.end)||sc[sc.length-1];
+  if(!s){R(0,0,W,H,'#123');return}
+  const p=Math.min(1,Math.max(0,(time/dur-s.start)/(s.end-s.start))),gy=H*.72,u=Math.min(W,H);
+  const g=x.createLinearGradient(0,0,0,gy),sky={day:['#6ec6f5','#d9f2ff'],dusk:['#5b4a8a','#ffb36b'],night:['#07102b','#25386b']}[s.time];
+  g.addColorStop(0,sky[0]);g.addColorStop(1,sky[1]);R(0,0,W,H,g);
+  // 2.5D: দূরের লেয়ার ধীরে, কাছের লেয়ার দ্রুত নড়ে
+  const layer=(depth,fn)=>{x.save();const z=1+p*.12*depth;x.translate(W/2,gy);x.scale(z,z);x.translate(-W/2+(.5-p)*u*.07*depth,-gy);fn();x.restore()};
+  layer(.2,()=>{
+    E(W*.2,H*.18,u*.07,u*.07,s.time==='night'?'#f4f1d0':'#ffd23f');
+    if(s.time==='night')for(let i=0;i<60;i++)E((i*197)%W,(i*113)%(H*.45),2+Math.sin(t*3+i),2+Math.sin(t*3+i),'#fff');
+    else for(let i=0;i<3;i++){const cx=((i*W*.45+t*25)%(W*1.4))-W*.2,cy=H*(.12+i*.07);[[0,0,.08],[.07,.01,.06],[-.07,.015,.055]].forEach(c=>E(cx+c[0]*u,cy+c[1]*u,c[2]*u,c[2]*u*.6,'#ffffffcc'))}});
+  layer(.5,()=>{
+    if(s.bg==='city')for(let i=-1;i<9;i++){const bw=W/8,bh=u*(.25+(i*7%5+5)%5*.07);R(i*bw,gy-bh,bw*.85,bh,'#56657d');for(let j=1;j<5;j++)R(i*bw+bw*.2,gy-bh*j/5,bw*.4,bh*.07,'#ffe38a')}
+    else{[.1,.5,.9].forEach(a=>E(W*a,gy,W*.35,u*.2,'#5f9e6e'));
+      for(let i=0;i<(s.bg==='forest'?11:4);i++)tree(W*(i/(s.bg==='forest'?10:3)),gy,u*.28,t,'#2f7a45')}});
+  layer(1,()=>{
+    R(-W,gy,W*3,H,s.bg==='city'?'#8b8f94':'#72b34b');
+    if(s.bg==='village'){const hx=W*.74,a=u*.3;R(hx,gy-a*.7,a,a*.7,'#d9a066');x.fillStyle='#9c3f2e';x.beginPath();x.moveTo(hx-a*.12,gy-a*.68);x.lineTo(hx+a/2,gy-a*1.15);x.lineTo(hx+a*1.12,gy-a*.68);x.fill();R(hx+a*.38,gy-a*.42,a*.24,a*.42,'#5a3520')}
+    if(s.bg==='river'){R(-W,gy+u*.08,W*3,u*.2,'#3b8fd0');for(let i=0;i<18;i++){const a=(i*131+t*60)%W,b=gy+u*(.1+(i%5)*.033);L([[a,b],[a+u*.05,b]],5,'#ffffff88')}}
+    const n=s.people.length;
+    s.people.forEach(([age,f],i)=>{let px=W*(i+1)/(n+1);if(s.walk)px+=(p-.5)*W*.35;
+      person(px,gy+u*.04,u*(n>2?.4:.52),age,f,t,s,i)});
+    for(let i=0;i<40;i++){const a=(i*W/39),sway=Math.sin(t*2+i)*8;L([[a,gy+u*.34],[a+sway,gy+u*.30]],6,'#3f8a36')}});
+  if(s.time==='night')R(0,0,W,H,'#0a103033');
+  if(s.rain)for(let i=0;i<150;i++){const a=(i*89)%W,b=(i*151+t*1400)%H;L([[a,b],[a-8,b+36]],3,'#cfe8ffaa')}
+  if($('sub').checked&&s.text){const fs=u*.042;x.font=`700 ${fs}px 'Hind Siliguri',sans-serif`;x.textAlign='center';
+    const rows=[''];s.text.split(' ').forEach(w=>{const n=(rows.at(-1)+' '+w).trim();if(x.measureText(n).width>W*.85&&rows.at(-1))rows.push(w);else rows[rows.length-1]=n});
+    const top=H*(H>W?.8:.86);R(W*.04,top-fs*1.2,W*.92,rows.length*fs*1.45+fs*.6,'#000a');
+    x.fillStyle='#fff';rows.forEach((r,i)=>x.fillText(r,W/2,top+i*fs*1.45))}
+  const fade=Math.min(1,p*8,(1-p)*8);if(fade<1)R(0,0,W,H,`rgba(0,0,0,${(1-fade)*.6})`);
+  if(logo){const lw=u*.2,lh=lw*logo.height/logo.width,m=u*.04,pos=$('pos').value;
+    x.drawImage(logo,pos==='l'?m:pos==='c'?(W-lw)/2:W-lw-m,m,lw,lh)}
+}
+
+const still=()=>{if(!playing){const sc=parse();draw(sc,.5,buf?buf.duration:10)}};
+function resize(){[W,H]=$('size').value.split('x').map(Number);cv.width=W;cv.height=H;still()}
+$('size').onchange=resize;['script','pos','sub'].forEach(i=>$(i).oninput=still);
+$('logo').onchange=async e=>{try{logo=await createImageBitmap(e.target.files[0]);still()}catch{say('লোগোটি পড়া যায়নি। PNG বা JPG দিন।')}};
+$('audio').onchange=async e=>{try{const c=new AudioContext();buf=await c.decodeAudioData(await e.target.files[0].arrayBuffer());c.close();say(`অডিও প্রস্তুত: ${Math.round(buf.duration)} সেকেন্ড`)}catch{buf=null;say('অডিওটি পড়া যায়নি। MP3 বা WAV দিন।')}};
+
+$('music').onchange=async e=>{bgm=null;const file=e.target.files[0];if(!file)return;
+  try{const c=new AudioContext();bgm=await c.decodeAudioData(await file.arrayBuffer());c.close();say('মিউজিক যোগ হয়েছে।')}catch{say('মিউজিকটি পড়া যায়নি। MP3 বা WAV দিন।')}};
+$('vol').oninput=()=>{const v=$('vol').value;$('vt').textContent=v+'%';if(gain&&playing)gain.gain.value=v/100};
+// ভয়েস + লুপ হওয়া মিউজিক, শেষে ২ সেকেন্ডে মিলিয়ে যায়
+function mix(ctx){
+  const v=ctx.createBufferSource();v.buffer=buf;v.connect(ctx.destination);v.start();
+  if(!bgm)return;
+  const m=ctx.createBufferSource(),fade=ctx.createGain();gain=ctx.createGain();
+  m.buffer=bgm;m.loop=true;gain.gain.value=$('vol').value/100;
+  fade.gain.setValueAtTime(1,Math.max(0,buf.duration-2));fade.gain.linearRampToValueAtTime(0,buf.duration);
+  m.connect(gain).connect(fade).connect(ctx.destination);m.start();
+}
+
+// অডিওকে ছোট করে (16kHz mono WAV) base64 বানায়
+async function wav64(){
+  const o=new OfflineAudioContext(1,Math.ceil(buf.duration*16000),16000),n=o.createBufferSource();
+  n.buffer=buf;n.connect(o.destination);n.start();
+  const d=(await o.startRendering()).getChannelData(0),v=new DataView(new ArrayBuffer(44+d.length*2));
+  const str=(p,t)=>[...t].forEach((c,i)=>v.setUint8(p+i,c.charCodeAt(0)));
+  str(0,'RIFF');v.setUint32(4,36+d.length*2,true);str(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+  v.setUint32(24,16000,true);v.setUint32(28,32000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);str(36,'data');v.setUint32(40,d.length*2,true);
+  d.forEach((a,i)=>v.setInt16(44+i*2,Math.max(-1,Math.min(1,a))*32767,true));
+  return new Promise(res=>{const f=new FileReader();f.onload=()=>res(f.result.split(',')[1]);f.readAsDataURL(new Blob([v]))});
+}
+$('ai').onclick=async()=>{
+  plan=null;const base=parse(),key=$('key').value.trim(),au=buf;
+  if(!au||!base.length||!key)return say('অডিও, স্ক্রিপ্ট আর API key দিন।');
+  if(au.duration>420)return say('AI টাইমিংয়ের জন্য অডিও ৭ মিনিটের কম রাখুন।');
+  $('ai').disabled=true;say('AI অডিও শুনছে…');
+  try{
+    const script=$('script').value;
+    const prompt=`You direct a Bengali story animation. Listen to the audio and think carefully about the whole story. For EACH numbered line return, in order, one object: {"start":seconds when that line begins being spoken,"people":[{"age":"child|young|adult|old","female":bool}] (0-3 characters visible, consistent with story context, resolve pronouns),"bg":"village|forest|river|city","time":"day|dusk|night","rain":bool,"walk":bool,"sad":bool}. Return only a JSON array of ${base.length} objects.\n`+base.map((a,i)=>`${i+1}. ${a.text}`).join('\n');
+    const res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent',{method:'POST',
+      headers:{'Content-Type':'application/json','x-goog-api-key':key},
+      body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:'audio/wav',data:await wav64()}}]}],generationConfig:{responseMimeType:'application/json'}})});
+    const j=await res.json();if(!res.ok)throw Error(j.error?.message||res.status);
+    const a=JSON.parse(j.candidates[0].content.parts.map(q=>q.text||'').join(''));
+    if(!Array.isArray(a)||a.length!==base.length)throw Error('উত্তর অসম্পূর্ণ, আবার চাপুন');
+    if(au!==buf||script!==$('script').value)throw Error('ইনপুট বদলে গেছে, আবার চাপুন');
+    let last=0;const st=a.map((q,i)=>last=i?Math.min(1,Math.max(last,(+q.start||0)/au.duration)):0);
+    const pick=(v,list,d)=>list.includes(v)?v:d;
+    plan=a.map((q,i)=>({text:base[i].text,start:st[i],end:st[i+1]??1,
+      people:(q.people||[]).slice(0,3).map(m=>[pick(m.age,['child','young','adult','old'],'adult'),!!m.female]),
+      bg:pick(q.bg,['village','forest','river','city'],base[i].bg),time:pick(q.time,['day','dusk','night'],base[i].time),
+      rain:!!q.rain,walk:!!q.walk,sad:!!q.sad}));
+    say('AI দৃশ্য আর টাইমিং সাজিয়ে দিয়েছে। প্রিভিউ চালান।');still();
+  }catch(e){say('AI কাজ করেনি: '+e.message)}
+  $('ai').disabled=false;
+};
+$('script').addEventListener('input',()=>{plan=null;still()});
+$('audio').addEventListener('change',()=>plan=null);
+
+function stop(){if(playing){playing.ctx.close();playing=null;$('play').textContent='প্রিভিউ চালাও';$('exp').disabled=false}}
+$('play').onclick=()=>{
+  if(playing)return stop();
+  const sc=parse();if(!buf||!sc.length)return say('আগে অডিও আর স্ক্রিপ্ট দিন।');
+  const ctx=new AudioContext();mix(ctx);
+  playing={ctx};$('play').textContent='থামাও';$('exp').disabled=true;
+  const me=playing,loop=()=>{if(playing!==me)return;draw(sc,ctx.currentTime,buf.duration);ctx.currentTime<buf.duration?requestAnimationFrame(loop):stop()};loop();
+};
+
+$('exp').onclick=async()=>{
+  const sc=parse();if(!buf||!sc.length)return say('আগে অডিও আর স্ক্রিপ্ট দিন।');
+  if(!window.VideoEncoder||!window.AudioEncoder||!window.Mp4Muxer)return say('MP4 বানাতে নতুন Chrome বা Edge ব্যবহার করুন।');
+  const lock=['exp','play','size','script','audio','music','vol','key','ai','logo','pos','sub'];lock.forEach(i=>$(i).disabled=true);
+  try{
+    const rate=48000,off=new OfflineAudioContext(2,Math.ceil(buf.duration*rate),rate);
+    mix(off);const au=await off.startRendering();
+    let acodec='mp4a.40.2';
+    if(!(await AudioEncoder.isConfigSupported({codec:acodec,sampleRate:rate,numberOfChannels:2,bitrate:128000})).supported)acodec='opus';
+    const mux=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),fastStart:'in-memory',
+      video:{codec:'avc',width:W,height:H},audio:{codec:acodec==='opus'?'opus':'aac',sampleRate:rate,numberOfChannels:2}});
+    let err=null;const fail=e=>err=e;
+    const ve=new VideoEncoder({output:(c,m)=>mux.addVideoChunk(c,m),error:fail});
+    ve.configure({codec:'avc1.640028',width:W,height:H,bitrate:8e6,framerate:30});
+    const ae=new AudioEncoder({output:(c,m)=>mux.addAudioChunk(c,m),error:fail});
+    ae.configure({codec:acodec,sampleRate:rate,numberOfChannels:2,bitrate:128000});
+    for(let o=0;o<au.length;o+=rate){const n=Math.min(rate,au.length-o),d=new Float32Array(n*2);
+      d.set(au.getChannelData(0).subarray(o,o+n));d.set(au.getChannelData(1).subarray(o,o+n),n);
+      const a=new AudioData({format:'f32-planar',sampleRate:rate,numberOfFrames:n,numberOfChannels:2,timestamp:o/rate*1e6,data:d});ae.encode(a);a.close()}
+    const frames=Math.ceil(buf.duration*30);
+    for(let i=0;i<frames&&!err;i++){
+      draw(sc,i/30,buf.duration);
+      const f=new VideoFrame(cv,{timestamp:Math.round(i*1e6/30),duration:33333});ve.encode(f,{keyFrame:i%60===0});f.close();
+      while(ve.encodeQueueSize>8&&!err)await new Promise(r=>setTimeout(r,5));
+      if(i%15===0){say(`MP4 তৈরি হচ্ছে… ${Math.round(i/frames*100)}%`);await new Promise(r=>setTimeout(r))}
+    }
+    if(err)throw err;
+    await ve.flush();await ae.flush();mux.finalize();
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([mux.target.buffer],{type:'video/mp4'}));
+    a.download=`story_${W}x${H}.mp4`;a.click();say('MP4 ডাউনলোড হয়েছে।');
+  }catch(e){say('MP4 বানানো যায়নি: '+e.message)}
+  lock.forEach(i=>$(i).disabled=false);
+};
+resize();document.fonts.ready.then(still);
+</script>
+</body>
+</html>
